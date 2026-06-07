@@ -1,5 +1,5 @@
 ---
-description: Open the Debrief read-along panel (or audio-only) for my last response
+description: Read the last response aloud — floating panel with word highlight
 argument-hint: "full · audio · stop · voice NAME · rate WPM · voices · config · reset"
 ---
 
