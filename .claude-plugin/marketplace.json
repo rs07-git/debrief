@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "say-aloud",
+  "description": "Read-along TTS panel + attention chimes for Claude Code (macOS).",
+  "owner": { "name": "Rohith Sathyanarayana" },
+  "plugins": [
+    {
+      "name": "say-aloud",
+      "description": "Floating, always-on-top read-along panel (Apple-Music-style word highlight, system/Siri voice) plus attention chimes for Claude Code. macOS only.",
+      "source": "./plugins/say-aloud",
+      "category": "productivity"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "say-aloud",
+  "description": "Hear and follow along with Claude Code responses: a floating, always-on-top read-along panel (Apple-Music-style word highlight, macOS system/Siri voice) plus attention chimes when a response is ready or an approval is needed. macOS only.",
+  "version": "0.1.0",
+  "author": { "name": "Rohith Sathyanarayana" }
+}
