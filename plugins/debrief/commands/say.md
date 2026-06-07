@@ -1,6 +1,6 @@
 ---
 description: Open the Debrief read-along panel (or audio-only) for my last response
-argument-hint: "[full | audio | audio full | web | stop | voice <name> | rate <wpm> | browser <name> | voices | config | reset]"
+argument-hint: "full · audio · stop · voice NAME · rate WPM · voices · config · reset"
 ---
 
 This command is handled entirely by the Debrief plugin's `UserPromptSubmit`
