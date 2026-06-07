@@ -1,11 +1,11 @@
 {
-  "description": "say-aloud: /say read-along (UserPromptSubmit) + attention chimes (Stop, Notification)",
+  "description": "debrief: /say read-along (UserPromptSubmit) + attention chimes (Stop, Notification)",
   "hooks": {
     "UserPromptSubmit": [
       {
         "matcher": "",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/say_hook.py\"" }
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/debrief_hook.py\"" }
         ]
       }
     ],

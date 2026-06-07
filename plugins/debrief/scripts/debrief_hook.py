@@ -1,27 +1,21 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook for Claude Code: the `/say` family.
+"""UserPromptSubmit hook for Claude Code (Debrief plugin): the `/say` family.
 
-`/say` reads the last assistant response aloud, then stops the prompt from
-reaching the model via the `continue: false` control (so NO model turn happens
-and Claude Code shows no "blocked by hook" error banner). Any other prompt
-passes straight through (exit 0, nothing written to stdout).
+`/say` opens the floating read-along panel by default, then stops the prompt
+from reaching the model via the `continue: false` control (so NO model turn
+happens and Claude Code shows no "blocked by hook" error banner). Any other
+prompt passes straight through (exit 0, nothing written to stdout).
 
 A response is made of one or more text blocks (the "●" blobs in Claude Code).
-Plain `/say` reads only the LAST block (the final answer — usually what you
-want); `/say full` reads the whole response.
+Plain `/say` shows the read-along panel starting at the last block; `/say full`
+reads the whole response from the top.
 
 Subcommands:
-  /say                speak the last block of the response (audio only)
-  /say full           speak the entire response (all blocks)
-  /say show           open the floating read-along panel — a native always-on-top
-                      window that uses the system voice (same as the terminal),
-                      reads along word by word, and has play/pause, prev/next
-                      sentence, click-a-sentence-to-start, and a speed slider.
-                      Falls back to a chromeless browser popup if the panel
-                      binary (say_panel) is not built.
-  /say show full      same panel, but auto-start from the top of the response
+  /say                open the floating read-along panel (last block)
+  /say full           open the panel reading the entire response from the top
+  /say audio          read the last block aloud (audio only, no panel)
+  /say audio full     read the entire response aloud (audio only)
   /say web            force the browser popup instead of the native panel
-  /say panel on|off   make plain /say open the read-along panel by default
   /say stop           stop any in-progress speech
   /say voice <name>   set + persist the voice (and play a short sample)
   /say rate <wpm>     set + persist the speech rate in words-per-minute
@@ -32,9 +26,9 @@ Subcommands:
 
 Settings persist to ~/.claude/say.conf and are read at call-time, so changes
 take effect immediately with no restart. Env vars override the file:
-  CLAUDE_SAY_VOICE, CLAUDE_SAY_RATE, CLAUDE_SAY_MAXCHARS (default 8000),
-  CLAUDE_SAY_VIEW_PATH (where the read-along HTML is written),
-  CLAUDE_SAY_DRYRUN (print instead of speaking/opening — for testing).
+  DEBRIEF_VOICE, DEBRIEF_RATE, DEBRIEF_MAXCHARS (default 8000),
+  DEBRIEF_VIEW_PATH (where the read-along HTML is written),
+  DEBRIEF_DRYRUN (print instead of speaking/opening — for testing).
 """
 import sys
 import os
@@ -50,23 +44,23 @@ SENTINEL = "SAY_HOOK_SPEAK_LAST_RESPONSE"
 # next to its source on first use; runtime artifacts go in a temp cache; the only
 # persistent user file is ~/.claude/say.conf.
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_CACHE = os.path.join(tempfile.gettempdir(), "say-aloud")
+_CACHE = os.path.join(tempfile.gettempdir(), "debrief")
 try:
     os.makedirs(_CACHE, exist_ok=True)
 except Exception:
     _CACHE = tempfile.gettempdir()
 
-CONFIG_PATH = os.environ.get("CLAUDE_SAY_CONFIG") or os.path.expanduser("~/.claude/say.conf")
-VIEW_PATH = os.environ.get("CLAUDE_SAY_VIEW_PATH") or os.path.join(_CACHE, "say_view.html")
-# Native floating panel (compiled from say_panel.swift): system voice + floats
+CONFIG_PATH = os.environ.get("DEBRIEF_CONFIG") or os.path.expanduser("~/.claude/say.conf")
+VIEW_PATH = os.environ.get("DEBRIEF_VIEW_PATH") or os.path.join(_CACHE, "debrief_view.html")
+# Native floating panel (compiled from debrief_panel.swift): system voice + floats
 # over fullscreen apps. Preferred for `/say show` when the binary is present.
-PANEL_BIN = os.path.join(_HERE, "say_panel")
-PANEL_SRC = os.path.join(_HERE, "say_panel.swift")
-PANEL_JSON = os.environ.get("CLAUDE_SAY_PANEL_JSON") or os.path.join(_CACHE, "say_panel.json")
+PANEL_BIN = os.path.join(_HERE, "debrief_panel")
+PANEL_SRC = os.path.join(_HERE, "debrief_panel.swift")
+PANEL_JSON = os.environ.get("DEBRIEF_PANEL_JSON") or os.path.join(_CACHE, "debrief_panel.json")
 
 
 def ensure_panel_built():
-    """Compile say_panel from source if the binary is missing or stale and a
+    """Compile debrief_panel from source if the binary is missing or stale and a
     Swift toolchain is available. Lets the panel ship as source (no unsigned
     binary to distribute / no Gatekeeper prompt). Best-effort; on any failure
     the caller falls back to the browser view."""
@@ -127,8 +121,8 @@ def read_config():
 
 
 def write_config(cfg):
-    lines = ["# Settings for the /say command. Edit here or via `/say voice|rate|browser|visual`."]
-    for k in ("voice", "rate", "visual", "browser"):
+    lines = ["# Settings for the /say command (Debrief plugin). Edit here or via `/say voice|rate|browser`."]
+    for k in ("voice", "rate", "browser"):
         if cfg.get(k):
             lines.append("{}={}".format(k, cfg[k]))
     try:
@@ -142,8 +136,8 @@ def write_config(cfg):
 
 def resolve_voice_rate():
     cfg = read_config()
-    voice = (os.environ.get("CLAUDE_SAY_VOICE") or cfg.get("voice") or "").strip()
-    rate = (os.environ.get("CLAUDE_SAY_RATE") or cfg.get("rate") or "").strip()
+    voice = (os.environ.get("DEBRIEF_VOICE") or cfg.get("voice") or "").strip()
+    rate = (os.environ.get("DEBRIEF_RATE") or cfg.get("rate") or "").strip()
     return voice, rate
 
 
@@ -201,7 +195,7 @@ def extract_blocks(path):
             content = msg_content(r)
             if isinstance(content, str):
                 cs = content.strip()
-                if cs.lower().startswith("/say") or SENTINEL in cs:
+                if cs.lower().startswith("/say") or cs.lower().startswith("/debrief") or SENTINEL in cs:
                     continue
                 anchor = i
 
@@ -338,16 +332,13 @@ def cmd_voices():
 def cmd_config():
     voice, rate = resolve_voice_rate()
     cfg = read_config()
-    on = cfg.get("visual", "").lower() in ("1", "on", "true", "yes")
-    default_mode = "panel (read-along popup)" if on else "audio-only (final block)"
     browser = cfg.get("browser") or (DEFAULT_BROWSER + " (default)")
     block("Current /say settings:\n"
           "  voice:      {}\n  rate:       {}\n"
-          "  plain /say: {}\n  browser:    {}\n"
-          "(config file: {})\n"
-          "Toggle the default with `/say panel on` / `/say panel off`.".format(
+          "  plain /say: panel (read-along)\n  browser:    {}\n"
+          "(config file: {})".format(
               voice or "(system default)", rate or "(system default)",
-              default_mode, browser, CONFIG_PATH))
+              browser, CONFIG_PATH))
 
 
 def cmd_reset(dry):
@@ -356,13 +347,14 @@ def cmd_reset(dry):
             os.remove(CONFIG_PATH)
     except Exception:
         pass
-    block("Reset to defaults (system voice, system rate, no popup, {}).".format(DEFAULT_BROWSER))
+    block("Reset to defaults (system voice, system rate, panel default, {}).".format(DEFAULT_BROWSER))
 
 
 def cmd_set_voice(name, dry):
     name = unquote(name)
     if not name:
         cmd_config()
+        return
     valid = {n.lower(): n for (n, _loc) in list_voices()}
     canonical = valid.get(name.lower())
     if not canonical:
@@ -381,6 +373,7 @@ def cmd_set_voice(name, dry):
 def cmd_set_rate(val, dry):
     if not val:
         cmd_config()
+        return
     if not re.fullmatch(r"\d{1,3}", val):
         block("Rate must be a whole number of words-per-minute, e.g. `/say rate 200`. "
               "Typical range 150-260; system default is ~175.")
@@ -396,6 +389,7 @@ def cmd_set_rate(val, dry):
 def cmd_set_browser(name, dry):
     if not name:
         cmd_config()
+        return
     cfg = read_config()
     cfg["browser"] = name
     write_config(cfg)
@@ -415,7 +409,7 @@ def cmd_speak(transcript_path, dry, scope="final"):
     if not blocks:
         block("Nothing to read — no previous response found.")
     text = "\n\n".join(blocks) if scope == "full" else blocks[-1]
-    cap = int(os.environ.get("CLAUDE_SAY_MAXCHARS", "8000"))
+    cap = int(os.environ.get("DEBRIEF_MAXCHARS", "8000"))
     if len(text) > cap:
         text = text[:cap].rsplit(" ", 1)[0] + " . Response truncated."
     if dry:
@@ -425,7 +419,7 @@ def cmd_speak(transcript_path, dry, scope="final"):
     stop_speech(dry)
     speak(text, voice, rate, dry)
     note = "entire response" if scope == "full" else "final part of the response"
-    block("Reading the {} aloud (type `/say stop` to stop, `/say full` for everything).".format(note))
+    block("Reading the {} aloud (type `/say stop` to stop, `/say audio full` for everything).".format(note))
 
 
 # --------------------------------------------------------------------------- #
@@ -434,7 +428,7 @@ def cmd_speak(transcript_path, dry, scope="final"):
 VIEW_TEMPLATE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>say</title>
+<title>debrief</title>
 <style>
   :root{--bg:#0d1117;--panel:#161b22;--fg:#cdd5df;--dim:#566069;--mut:#7d8794;
         --wcur-bg:#f2cc60;--wcur-fg:#1c1f26;--accent:#58a6ff;--line:#222a33;}
@@ -480,7 +474,7 @@ VIEW_TEMPLATE = r'''<!doctype html>
 </style></head>
 <body>
 <header>
-  <span class="title">say</span><span class="meta" id="meta"></span>
+  <span class="title">debrief</span><span class="meta" id="meta"></span>
   <span class="spacer"></span>
   <button class="ghost" id="btnFull">Read all from top</button>
   <button class="ghost" id="btnClose">Close</button>
@@ -619,7 +613,7 @@ def launch_panel(blocks, voice, rate, start_block, dry):
     if dry:
         return True
     stop_speech(dry)  # the panel does the audio
-    subprocess.run(["pkill", "-x", "say_panel"],
+    subprocess.run(["pkill", "-x", "debrief_panel"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         subprocess.Popen([PANEL_BIN, PANEL_JSON], stdin=subprocess.DEVNULL,
@@ -666,7 +660,7 @@ def cmd_show(transcript_path, dry, start_at_top=False, force_web=False):
     if not blocks:
         block("Nothing to read — no previous response found.")
     # Guard against a pathologically long response.
-    cap = int(os.environ.get("CLAUDE_SAY_MAXCHARS", "8000")) * 3
+    cap = int(os.environ.get("DEBRIEF_MAXCHARS", "8000")) * 3
     while len(blocks) > 1 and sum(len(b) for b in blocks) > cap:
         blocks.pop(0)
     start_block = 0 if start_at_top else len(blocks) - 1
@@ -682,9 +676,9 @@ def cmd_show(transcript_path, dry, start_at_top=False, force_web=False):
             if dry:
                 sys.stdout.write("PANEL blocks={} start_block={}\n".format(len(blocks), start_block))
                 sys.exit(0)
-            block("Opening the floating read-along panel from the {} — it stays on top of "
-                  "fullscreen and uses your system voice; click a sentence to jump, space to "
-                  "pause, Esc to close. (`/say web` for the browser version.)".format(where))
+            block("Opening Debrief panel from the {} — floats over fullscreen, uses your system "
+                  "voice. Click a sentence to jump, space to pause, Esc to close. "
+                  "(`/say web` for the browser version, `/say audio` for audio only.)".format(where))
         # if the panel could not launch, fall through to the browser version
 
     # Fallback: chromeless browser popup.
@@ -701,7 +695,7 @@ def cmd_show(transcript_path, dry, start_at_top=False, force_web=False):
     name, chromeless = launch_view(VIEW_PATH, dry)
     tail = "" if chromeless else (" (opened as a normal window — for a chromeless popup set a "
                                   "Chromium browser, e.g. `/say browser \"Google Chrome\"`)")
-    block("Opening read-along popup in {} from the {} — click any sentence to read from there, "
+    block("Opening Debrief popup in {} from the {} — click any sentence to read from there, "
           "space to pause.{}".format(name, where, tail))
 
 
@@ -723,7 +717,7 @@ def main():
     else:
         sys.exit(0)  # Normal prompt -> pass through, write nothing to stdout.
 
-    dry = bool(os.environ.get("CLAUDE_SAY_DRYRUN"))
+    dry = bool(os.environ.get("DEBRIEF_DRYRUN"))
     tp = data.get("transcript_path")
     low = arg.lower()
 
@@ -736,25 +730,17 @@ def main():
         cmd_config()
     elif low in ("reset", "clear", "default", "defaults"):
         cmd_reset(dry)
-    elif low in ("panel on", "visual on", "show on", "view on", "default panel", "popup on"):
-        cfg = read_config(); cfg["visual"] = "on"; write_config(cfg)
-        block("Plain /say now opens the read-along panel by default. "
-              "(`/say panel off` for audio-only; `/say show` is always a one-off.)")
-    elif low in ("panel off", "visual off", "show off", "view off", "default audio", "popup off"):
-        cfg = read_config(); cfg.pop("visual", None); write_config(cfg)
-        block("Plain /say is now audio-only (reads the final block). "
-              "Use `/say show` to open the panel on demand.")
     elif low in ("web full", "show web full"):
         cmd_show(tp, dry, start_at_top=True, force_web=True)
     elif low in ("web", "webview", "show web", "show browser", "browser-view"):
         cmd_show(tp, dry, start_at_top=False, force_web=True)
-    elif low in ("show full", "show all", "full show", "show everything", "view full", "view all"):
+    elif low in ("full", "show full", "show all", "full show", "show everything", "view full", "view all"):
         cmd_show(tp, dry, start_at_top=True)
     elif low in ("show", "view", "visual", "read", "readalong", "read-along", "watch", "panel", "float"):
         cmd_show(tp, dry, start_at_top=False)
-    elif low in ("full", "all", "everything", "entire"):
+    elif low in ("audio full", "speak full", "listen full"):
         cmd_speak(tp, dry, scope="full")
-    elif low in ("final", "last", "this"):
+    elif low in ("audio", "speak", "listen", "final", "last", "this"):
         cmd_speak(tp, dry, scope="final")
     elif low.startswith("browser"):
         cmd_set_browser(arg[len("browser"):].strip(), dry)
@@ -764,13 +750,10 @@ def main():
         token = arg.split(None, 1)
         cmd_set_rate(token[1].strip() if len(token) > 1 else "", dry)
     elif arg == "":
-        if read_config().get("visual", "").lower() in ("1", "on", "true", "yes"):
-            cmd_show(tp, dry, start_at_top=False)
-        else:
-            cmd_speak(tp, dry, scope="final")
+        cmd_show(tp, dry, start_at_top=False)  # panel is always the default
     else:
-        block("Unknown /say option '{}'. Try: (nothing), full, show, show full, web, stop, "
-              "voice <name>, rate <wpm>, browser <name>, voices, visual on|off, config, reset.".format(arg))
+        block("Unknown /say option '{}'. Try: (nothing), full, audio, audio full, web, stop, "
+              "voice <name>, rate <wpm>, browser <name>, voices, config, reset.".format(arg))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 # Compiled panel binary — self-compiled on first /say show; not distributed
-plugins/say-aloud/scripts/say_panel
+plugins/debrief/scripts/debrief_panel
 
 # macOS
 .DS_Store
