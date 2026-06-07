@@ -146,8 +146,7 @@ session transcript and is currently Claude Code-specific.
 The closest prior work is [`Bin-Huang/claude-code-speak`](https://github.com/Bin-Huang/claude-code-speak).
 The differentiated pieces in Debrief are the floating read-along panel and the
 parallel-agent attention workflow. The karaoke UI is inspired by Speechify,
-Voice Dream Reader, and macOS Spoken Content. See `docs/PRIOR-ART.md` for full
-attribution.
+Voice Dream Reader, and macOS Spoken Content.
 
 ## License
 
